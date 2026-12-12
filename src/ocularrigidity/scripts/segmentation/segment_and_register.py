@@ -86,7 +86,7 @@ PLEX_KINDS = {
     "plex_macular": "Plex Macular Video",
     "plex_onh": "Plex ONH Video",
 }
-DEFAULT_PLEX_OUT = OUTPUT_ROOT / "SegRegPlexAll"
+DEFAULT_PLEX_OUT = OUTPUT_ROOT / "SegRegPlexAll-SegFormerB2"
 
 INDEX_COLUMNS = [
     "video", "kind", "patient", "n_frames", "ref_idx", "ref_percentile",

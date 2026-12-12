@@ -70,8 +70,8 @@ QC_ERRORS_PATH = (
 )
 
 # Hugging Face Hub revisions.
-SEGMENTATION_REVISION = "version-3.0.0"
-REGISTRATOR_REVISION = "reg_upernet_convnext_t_bmlines"
+SEGMENTATION_REVISION = "version-4.0.0"
+REGISTRATOR_REVISION = "reg_segformer_mit_b2_bmlines"
 SINC_REVISION = "sinc_v0"
 
 OUTPUT_FOLDER = ROOT_COMPRESSED_VIDEO
