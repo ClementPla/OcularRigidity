@@ -35,8 +35,6 @@ dependencies = [
     "av>=16.1",
     "decord>=0.6",
     "zstandard>=0.24",
-    "smbprotocol>=1.16",
-    "python-dotenv>=1.0",
     # Heyex / clinical data
     "eyepy>=0.20",
     "pydicom>=3.0",

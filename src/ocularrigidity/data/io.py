@@ -1,12 +1,8 @@
 import imageio.v3 as iio
 import os
 from pathlib import Path
-from urllib.parse import urlparse
-from functools import lru_cache
 import zstandard as zstd
 import numpy as np
-import smbclient
-from dotenv import load_dotenv
 from tqdm.auto import tqdm
 import av
 
@@ -33,58 +29,14 @@ def load_mj2_video(video_path):
     return video
 
 
-load_dotenv()
-
-
-@lru_cache(maxsize=1)
-def _register_smb(server: str) -> None:
-    smbclient.register_session(
-        server,
-        username=os.environ["SMB_USERNAME"],
-        password=os.environ["SMB_PASSWORD"],
-    )
-
-
-def _open(path: str, mode: str):
-    """Open a local or smb:// path uniformly."""
-    if path.startswith("smb://"):
-        parsed = urlparse(path)
-        _register_smb(parsed.netloc)
-        unc = f"//{parsed.netloc}{parsed.path}"
-        return smbclient.open_file(unc, mode=mode)
-    return open(path, mode)
-
-
-def _exists(path: str) -> bool:
-    if path.startswith("smb://"):
-        parsed = urlparse(path)
-        _register_smb(parsed.netloc)
-        unc = f"//{parsed.netloc}{parsed.path}"
-        try:
-            smbclient.stat(unc)
-            return True
-        except (OSError, FileNotFoundError):
-            return False
-    return Path(path).exists()
-
-
 def _read_all(path: str, chunk_size: int = 64 * 1024 * 1024) -> bytes:
     """Read a file fully into memory with a progress bar."""
-    if path.startswith("smb://"):
-        parsed = urlparse(path)
-        _register_smb(parsed.netloc)
-        unc = f"//{parsed.netloc}{parsed.path}"
-        total = smbclient.stat(unc).st_size
-        opener = lambda: smbclient.open_file(unc, mode="rb")
-        desc = f"Downloading {Path(parsed.path).name}"
-    else:
-        total = os.path.getsize(path)
-        opener = lambda: open(path, "rb")
-        desc = f"Loading {Path(path).name}"
+    total = os.path.getsize(path)
+    desc = f"Loading {Path(path).name}"
 
     chunks = []
     with (
-        opener() as f,
+        open(path, "rb") as f,
         tqdm(
             total=total,
             unit="B",
@@ -145,8 +97,8 @@ def load_cube(
     data = data.copy()
 
     # Reorder if timestamps available
-    if reorder and _exists(ts_path):
-        with _open(ts_path, "r") as f:
+    if reorder and os.path.exists(ts_path):
+        with open(ts_path, "r") as f:
             timestamps = np.array([float(line) for line in f if line.strip()])
         order = np.argsort(timestamps)
         if not np.array_equal(order, np.arange(n_frames)):
@@ -155,6 +107,23 @@ def load_cube(
     data = data.transpose(0, 2, 1)
     return data
 
+
+
+def get_timestamps(ts_path: str|Path, reorder: bool = True) -> np.ndarray:
+    """Load timestamps.txt as a 1D float64 array."""
+    if not isinstance(ts_path, Path):
+        ts_path = Path(ts_path)
+    if ts_path.is_dir():
+        ts_path = Path(ts_path) / "timestamp.txt"
+    if not ts_path.exists():
+        raise FileNotFoundError(f"{ts_path} does not exist")
+    with open(ts_path, "r") as f:
+        timestamps = np.array([float(line) for line in f if line.strip()])
+    if reorder:
+        order = np.argsort(timestamps)
+        if not np.array_equal(order, np.arange(len(timestamps))):
+            timestamps = timestamps[order]
+    return timestamps
 
 
 

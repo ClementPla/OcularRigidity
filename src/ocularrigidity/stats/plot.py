@@ -30,18 +30,19 @@ def regression_plot_with_stats(
     drop_outlier_quantile=None,
     print_stats=True,
     legend_position="best",
+    remove_text=False
 ):
     fed_ax = ax is not None
     if ax is None:
         figsize = (6, 6) if equal_axis else (7, 5)
         fig, ax = plt.subplots(figsize=figsize)
     df = df.dropna(subset=[x, y])
+    n_before = len(df)
     if drop_outlier_quantile is not None:
-        for col in [x, y]:
-            q_low, q_high = df[col].quantile(
-                [1.0 - drop_outlier_quantile, drop_outlier_quantile]
-            )
-            df = df[(df[col] <= q_high) & (df[col] >= q_low)]
+        # Pairs whose |y - x| is above this quantile of |y - x| are dropped:
+        # the pairs that disagree most, whatever their level.
+        gap = (df[y] - df[x]).abs()
+        df = df[gap <= gap.quantile(drop_outlier_quantile)]
     if len(df) < 2:
         raise ValueError(
             f"{title!r}: only {len(df)} usable point(s) for '{x}' vs '{y}' "
@@ -64,7 +65,7 @@ def regression_plot_with_stats(
     rho, p_val_sp = stats.spearmanr(df[x], df[y])
     slope, intercept, _, _, _ = stats.linregress(df[x], df[y])
     if pearsonr:
-        annotation_lines.append(f"Pearson $r$: {r:.3f} ($p$={p_val:.2e}")
+        annotation_lines.append(f"Pearson $r$: {r:.3f} ($p$={p_val:.2e})")
 
     if spearmanr:
         annotation_lines.append(f"Spearman $\\rho$: {rho:.3f} ($p$={p_val_sp:.2e})")
@@ -74,21 +75,22 @@ def regression_plot_with_stats(
         annotation_lines.append(
             f"Equation: $y$ = {slope:.2f}$x$ {sign} {abs(intercept):.2f}"
         )
-
     annotation_text = "\n".join(annotation_lines)
-    x_pos, y_pos, va, ha = _ANNOT_POS.get(legend_position, _ANNOT_POS["best"])
-    ax.text(
-        x_pos,
-        y_pos,
-        annotation_text,
-        transform=ax.transAxes,
-        fontsize=9.5,
-        va=va,
-        ha=ha,
-        bbox=dict(
-            boxstyle="round,pad=0.4", facecolor="white", edgecolor="none", alpha=0.85
-        ),
-    )
+
+    if not remove_text:
+        x_pos, y_pos, va, ha = _ANNOT_POS.get(legend_position, _ANNOT_POS["best"])
+        ax.text(
+            x_pos,
+            y_pos,
+            annotation_text,
+            transform=ax.transAxes,
+            fontsize=9.5,
+            va=va,
+            ha=ha,
+            bbox=dict(
+                boxstyle="round,pad=0.4", facecolor="white", edgecolor="none", alpha=0.85
+            ),
+        )
 
     if print_stats:
         print(f"Stats for {title}:")
@@ -99,7 +101,8 @@ def regression_plot_with_stats(
         print(f"Linear regression equation: y = {slope:.2f}x + {intercept:.2f}")
         if drop_outlier_quantile is not None:
             print(
-                f"Filtered outliers using quantile: {(1.00 - drop_outlier_quantile):.1e}-{drop_outlier_quantile:.1e}"
+                f"Dropped {n_before - len(df)} pair(s) with |y - x| above its "
+                f"{drop_outlier_quantile:.3g} quantile"
             )
 
     if equal_axis:

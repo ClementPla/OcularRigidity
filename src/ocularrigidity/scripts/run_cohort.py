@@ -10,11 +10,12 @@ import argparse
 import gc
 import logging
 import pickle
+import sqlite3
 import time
 import traceback
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import Callable, Optional
@@ -25,6 +26,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from ocularrigidity.consts import (
+    MEASUREMENTS_PATH,
     ROOT_CARDIAC_PIPELINE,
     ROOT_DATA_MNT,
     ROOT_MASKS,
@@ -34,7 +36,11 @@ from ocularrigidity.consts import (
 )
 from ocularrigidity.data.compression import read_gray
 from ocularrigidity.data.io import load_mask
-from ocularrigidity.data.measurements.dataframe import load_measurements
+from ocularrigidity.data.measurements.dataframe import (
+    MEASURE_SPECS,
+    _merge_measure,
+    load_measurements,
+)
 from ocularrigidity.motion.pipeline_results import (
     CardiacPipelineResults,
     write_fold_outputs,
@@ -70,6 +76,7 @@ from ocularrigidity.scripts.dataset import (
     load_source_frames,
     source_path,
 )
+from ocularrigidity.scripts.segmentation.segment_and_register import PLEX_KINDS
 from ocularrigidity.segmentation.inference import infer
 from ocularrigidity.segmentation.postprocess.blob import (
     keep_largest_connected_component,
@@ -82,6 +89,16 @@ STAGES = ("segment", "register", "fold", "cycles", "deltaY", "deltaA", "qc")
 
 NUM_DECODE_WORKERS = 4
 PREFETCH_FACTOR = 1
+
+# A-scans with no choroid in at least this fraction of frames are dropped from
+# the thickness traces. The default of MaskTraceConfig (1.0) only drops
+# always-empty columns. An ONH video has a jittering hole at the disc that is
+# empty in most frames but not all; kept, it puts a hole in every frame and the
+# whole video is masked. A macular video has no such column, so it is
+# unaffected. A frame with a hole in a kept column is interpolated over in the
+# anchor's reference, so the threshold is low: on ONH videos, 0.05 drops ~15
+# disc-edge columns more than 0.2 but keeps ~92% of frames instead of ~68%.
+MAX_COLUMN_HOLE_FRAC = 0.05
 
 # How often the two cohort-level tables (deltaY, QC) are flushed.
 CHECKPOINT_EVERY = 10
@@ -178,15 +195,43 @@ def plan_video(
     return ()
 
 
+def video_table(videos: str, kinds: list[str]) -> pd.DataFrame:
+    """The videos to run, one row each, with columns ``video`` and ``HR``.
+
+    cohort: the measurement cohort (``load_measurements``).
+    plex: every PLEX video of the database of these kinds (macular and/or ONH),
+    named as ``segment_and_register --videos plex`` names them. HR is merged per
+    visit, as for the cohort.
+    """
+    if videos == "cohort":
+        df = load_measurements()
+        df["video"] = [
+            Path(v).as_posix().replace("\\", "/") for v in df["MeasureValue"]
+        ]
+        return df[["video", "HR"]]
+
+    names = {PLEX_KINDS[k].lower() for k in kinds}
+    with sqlite3.connect(f"file:{MEASUREMENTS_PATH}?mode=ro", uri=True) as con:
+        everything = pd.read_sql_query("SELECT * FROM measurements", con)
+    df = everything[everything["MeasureName"].str.lower().isin(names)]
+    df = df.dropna(subset=["MeasureValue"])
+    df = df[~df["MeasureValue"].str.startswith("\\\\Usereve")].copy()
+    df["video"] = (
+        df["MeasureValue"].str.replace("\\", "/", regex=False).str.strip().str.strip("/")
+    )
+    measure_names, on_keys = MEASURE_SPECS["HR"]
+    df = _merge_measure(df, everything, "HR", measure_names, on_keys, numeric=True)
+    return df.drop_duplicates("video")[["video", "HR"]]
+
+
 def build_tasks(
+    df: pd.DataFrame,
     paths: CohortPaths,
     force_from: Optional[str],
     limit: Optional[int],
     logger: logging.Logger,
     reuse_segreg: bool = False,
 ) -> list[VideoTask]:
-    df = load_measurements(include_HR=True)
-
     done_deltaY = set()
     if paths.deltaY_table.exists():
         done_deltaY = set(pd.read_pickle(paths.deltaY_table)["video"].values)
@@ -197,7 +242,7 @@ def build_tasks(
     tasks, skipped, missing = [], 0, 0
     starts = Counter()
     for _, row in df.iterrows():
-        video = Path(row["MeasureValue"]).as_posix().replace("\\", "/")
+        video = row["video"]
         if reuse_segreg and not cache_is_valid(
             ROOT_REGISTERED_CACHE, Path(video), REGISTRATION
         ):
@@ -374,6 +419,9 @@ def process_video(
         stage_configs, fold_config = PULSATION.chain_for_video(
             expected_bpm=task.expected_bpm, verbose=False
         )
+        stage_configs["trace"] = replace(
+            stage_configs["trace"], max_column_hole_frac=MAX_COLUMN_HOLE_FRAC
+        )
         result: CardiacPipelineResults = timed(
             "fold",
             lambda: run_composed_pipeline(
@@ -424,7 +472,12 @@ def process_video(
         )
         # Post-processed here rather than on the writer thread because deltaA
         # and QC both measure the smoothed mask.
-        cycle_masks = postprocess_cycles(raw_cycle_masks, cardiac_freq, n_cycle)
+        cycle_masks = postprocess_cycles(
+            raw_cycle_masks,
+            cardiac_freq,
+            n_cycle,
+            keep_largest_cc=REGISTRATION.keep_largest_cc,
+        )
         out.jobs.append(
             (
                 "segmented_cycles.npz",
@@ -536,6 +589,19 @@ def parse_args():
         help="Shorthand for --force-from segment: redo everything.",
     )
     p.add_argument(
+        "--videos",
+        choices=("cohort", "plex"),
+        default="cohort",
+        help="cohort: the measurement cohort; plex: every PLEX video in the database.",
+    )
+    p.add_argument(
+        "--kinds",
+        nargs="+",
+        choices=list(PLEX_KINDS),
+        default=list(PLEX_KINDS),
+        help="With --videos plex: which PLEX videos.",
+    )
+    p.add_argument(
         "--limit", type=int, default=None, help="Process at most N videos (smoke run)."
     )
     p.add_argument(
@@ -574,7 +640,9 @@ def main():
     logger.info(
         f"Cohort run | outputs -> {ROOT_CARDIAC_PIPELINE} "
         f"| registration={REGISTRATION.method} "
-        f"| force-from={force_from or 'none'} | batch_size={args.batch_size}"
+        f"| videos={args.videos}"
+        + (f" ({' '.join(args.kinds)})" if args.videos == "plex" else "")
+        + f" | force-from={force_from or 'none'} | batch_size={args.batch_size}"
     )
     logger.info(
         f"masks <- {ROOT_MASKS} | registration cache <- {ROOT_REGISTERED_CACHE} "
@@ -587,7 +655,10 @@ def main():
         raise SystemExit(
             "--reuse-segreg cannot be combined with forcing segment/register"
         )
-    tasks = build_tasks(paths, force_from, args.limit, logger, args.reuse_segreg)
+    df = video_table(args.videos, args.kinds)
+    tasks = build_tasks(
+        df, paths, force_from, args.limit, logger, args.reuse_segreg
+    )
     if args.dry_run:
         logger.info("--dry-run: stopping before any work.")
         return
@@ -617,8 +688,7 @@ def main():
     qc_rows: list[dict] = []
     pending = None  # in-flight writes, one video behind the GPU
 
-    # One writer thread: it holds a whole video's arrays until it is done, and a
-    # deeper queue would just hold several.
+    # Single writer: each job holds a whole video's arrays.
     with ThreadPoolExecutor(max_workers=1) as writer:
 
         def drain(job):

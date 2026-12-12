@@ -76,10 +76,11 @@ def cache_meta_for(config: RegistrationConfig) -> dict:
         keep_largest_cc=int(c.keep_largest_cc),
         dy_align_bm=int(c.dy_align_bm),
         dy_align_bm_sigma=float(c.dy_align_bm_sigma) if c.dy_align_bm else 0.0,
+        dy_preshift_px=int(c.dy_preshift_px),
     )
 
 
-_VALUE_WHEN_ABSENT = {"dy_align_bm": 0, "dy_align_bm_sigma": 0.0}
+_VALUE_WHEN_ABSENT = {"dy_align_bm": 0, "dy_align_bm_sigma": 0.0, "dy_preshift_px": 0}
 
 
 def _stored_value(data, key: str) -> str:

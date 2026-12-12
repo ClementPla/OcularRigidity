@@ -1,10 +1,6 @@
-"""The en face grid on which the choroidal vessels are annotated and segmented.
+"""En face grid on which the choroidal vessels are annotated and segmented.
 
-An OCTA volume is flattened on Bruch's membrane and binned along the depth into
-``(slices, B-scans, A-scans)``; slice ``k`` holds, at B-scan ``t`` and A-scan
-``w``, the native rows ``rint(bm[t, w] + z0) + DEPTH_BIN * k`` (``DEPTH_BIN`` of
-them). The Didascalie export of ``notebooks/to_labelmed`` shows these slices as
-frames; the 3D nnU-Net trains and predicts on the same grid.
+The volume flattened on the BM and binned in depth, ``(slices, B-scans, A-scans)``.
 """
 
 from __future__ import annotations
@@ -60,10 +56,15 @@ def choroid_boundaries(
             scale_factor=(1, 2.0),
             batch_size=8,
             device=device,
-            post_process=True,
+            post_process=False,
         ).astype(bool)
         if cache is not None:
             save_mask_atomic(masks, cache)
+    return boundaries_from_masks(masks)
+
+
+def boundaries_from_masks(masks: np.ndarray) -> tuple:
+    """Smoothed BM and CSI, ``(T, W)`` in native pixels, of ``(B-scans, depth, A-scans)`` choroid masks."""
     bm, csi = clean_boundaries(*extract_boundaries_fast(masks))
     bm, csi = _fill_nan(bm), _fill_nan(csi)
     # Same flattening boundary as choroid_vesselness

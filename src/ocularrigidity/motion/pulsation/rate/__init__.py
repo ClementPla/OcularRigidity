@@ -9,6 +9,10 @@ from ocularrigidity.motion.pulsation.rate.lomb_scargle import (
     LombScargleConfig,
     LombScargleRateEstimator,
 )
+from ocularrigidity.motion.pulsation.rate.recurrence import (
+    RecurrenceConfig,
+    RecurrenceRateEstimator,
+)
 
 __all__ = [
     "RateEstimate",
@@ -16,4 +20,6 @@ __all__ = [
     "LombScargleRateEstimator",
     "LombScargleConfig",
     "FixedRateEstimator",
+    "RecurrenceConfig",
+    "RecurrenceRateEstimator",
 ]

@@ -29,6 +29,9 @@ RUN_NAME = os.environ.get("OCULARRIGIDITY_RUN", _DEFAULT_RUN)
 RUN_ROOT = OUTPUT_ROOT / RUN_NAME
 
 MEASUREMENTS_PATH = Path("/home/clement/Documents/data/OcularRigidity/Biomechanics.db")
+CLEAN_MEASUREMENTS_PATH = Path(
+    "/home/clement/Documents/data/OcularRigidity/biomechanics_clean.db"
+)
 
 CLINICAL_VALUES_PATH = Path(
     "/home/clement/Documents/data/OcularRigidity/ClinicalValuesWithSteepest.db"
@@ -50,6 +53,8 @@ CHOROID_SEGMENTATION_ROOT = Path(
 )
 
 ROOT_DATA_MNT = Path("/mnt/smb/")
+
+ROOT_PLEX_MNT = Path("/mnt/koei/Temp/Montreal_SCANS/")
 
 ROOT_MASKS = _env_path("OCULARRIGIDITY_MASKS", RUN_ROOT / "masks")
 

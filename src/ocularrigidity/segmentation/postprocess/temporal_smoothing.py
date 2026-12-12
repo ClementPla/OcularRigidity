@@ -27,7 +27,7 @@ def smooth_masks_temporal(mask, timestamps, sigma_time=3.0, sigma_col=0):
 
 
 def postprocess_cycles(
-    raw_mask: np.ndarray, cardiac_freq: float, n_cycles: int, keep_largest_cc: bool = True
+    raw_mask: np.ndarray, cardiac_freq: float, n_cycles: int, keep_largest_cc: bool = False
 ) -> np.ndarray:
     """Largest-CC (optional) + temporal smoothing, the mask as it is written to disk."""
     mask = keep_largest_connected_component(raw_mask) if keep_largest_cc else raw_mask

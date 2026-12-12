@@ -8,6 +8,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from tqdm.auto import tqdm
+import time
 
 from ocularrigidity.registration.config import RegistrationConfig
 from ocularrigidity.registration.deep_learning.models.losses import warp
@@ -93,6 +94,34 @@ def _trajectory_medoid(
     return int((traj - traj.median()).abs().argmin().item())
 
 
+def _profile_offsets(
+    frames_u8: torch.Tensor, ref_idx: int, min_px: int, batch: int
+) -> torch.Tensor | None:
+    """Bulk vertical offset ``o`` (rows) of every frame such that ``frame[y + o] ≈ ref[y]``,
+    by cross-correlating the mean A-scan profiles; offsets below ``min_px`` are zeroed.
+    ``None`` when no frame reaches ``min_px``."""
+    T, H, _ = frames_u8.shape
+    prof = torch.cat([frames_u8[s : s + batch].float().mean(dim=2) for s in range(0, T, batch)])
+    prof = prof - prof.mean(dim=1, keepdim=True)
+    spec = torch.fft.rfft(prof, n=2 * H)
+    corr = torch.fft.irfft(spec * spec[ref_idx].conj(), n=2 * H)
+    lags = torch.arange(2 * H, device=prof.device)
+    lags = torch.where(lags < H, lags, lags - 2 * H)
+    corr[:, lags.abs() >= H // 2] = float("-inf")
+    off = lags[corr.argmax(dim=1)]
+    off = torch.where(off.abs() >= min_px, off, torch.zeros_like(off))
+    return off if bool(off.any()) else None
+
+
+def _shift_rows(x: torch.Tensor, off: torch.Tensor) -> torch.Tensor:
+    """``out[b, y] = x[b, y + off[b]]`` for ``(B, H, W)`` ``x``, zero outside."""
+    B, H, W = x.shape
+    rows = torch.arange(H, device=x.device)[None] + off[:, None]
+    valid = (rows >= 0) & (rows < H)
+    out = torch.gather(x, 1, rows.clamp(0, H - 1)[:, :, None].expand(B, H, W))
+    return torch.where(valid[:, :, None], out, torch.zeros_like(out))
+
+
 def _upper_interface(masks: torch.Tensor) -> torch.Tensor:
     """Row of the first True of each column of ``(B, H, W)`` masks, NaN if none."""
     top = torch.argmax(masks.to(torch.uint8), dim=1).float()
@@ -162,7 +191,6 @@ def segment_and_register(
     verbose: bool = True,
 ) -> FusedResult:
     """Segment and register one already-trimmed volume in a single encode pass."""
-    import time
 
     timings: dict = {}
 
@@ -218,6 +246,10 @@ def segment_and_register(
         probe_pyramid = None
         timings["probe"] = _tick() - t0
 
+    offsets = None
+    if config.dy_preshift_px > 0:
+        offsets = _profile_offsets(d_frames, ref_idx, config.dy_preshift_px, batch)
+
     # --- main pass: one encode per frame, feeding both heads ---------------
     t0 = _tick()
     dx = torch.empty(T, dtype=torch.float32)
@@ -230,13 +262,16 @@ def segment_and_register(
         leave=False,
     ):
         e = min(s + batch, T)
+        moving = d_frames[s:e] if offsets is None else _shift_rows(d_frames[s:e], offsets[s:e])
         mask, feats = _encode_segment(
             seg_model,
-            d_frames[s:e],
+            moving,
             amp_dtype,
             keep_largest_cc=config.keep_largest_cc,
             threshold=config.seg_threshold,
         )
+        if offsets is not None:
+            mask = _shift_rows(mask, -offsets[s:e])
         d_masks[s:e] = mask
         areas[s:e] = mask.sum(dim=(1, 2)).double().cpu()
         fixed = [f.expand(e - s, -1, -1, -1) for f in ref_feats]
@@ -244,7 +279,12 @@ def segment_and_register(
             b_dx, b_dy = reg_model(  # in pixels
                 fixed, feats, img_shape=(H, W), bulk_only=config.dy_bulk_only
             )
-        dx[s:e], dy[s:e] = b_dx.float().cpu(), b_dy.float().cpu()
+        if not config.correct_transversal:
+            b_dx = torch.zeros_like(b_dx)
+        b_dy = b_dy.float()
+        if offsets is not None:
+            b_dy = b_dy + offsets[s:e, None]
+        dx[s:e], dy[s:e] = b_dx.float().cpu(), b_dy.cpu()
     timings["encode+segment+register"] = _tick() - t0
 
     if config.dy_align_bm:
@@ -371,19 +411,28 @@ def register(
         del probe_pyramid
     timings["reference"] = _tick() - t0
 
+    offsets = None
+    if config.dy_preshift_px > 0:
+        offsets = _profile_offsets(d_frames, ref_idx, config.dy_preshift_px, batch)
+
     t0 = _tick()
     dx = torch.empty(T, dtype=torch.float32)
     dy = torch.empty(T, W, dtype=torch.float32)
     registered_frames = np.empty((T, H, W), dtype=np.uint8)
     for s in tqdm(range(0, T, batch), desc="registering frames", disable=not verbose, leave=False):
         e = min(s + batch, T)
-        feats = _encode(seg_model, d_frames[s:e], amp_dtype)
+        moving = d_frames[s:e] if offsets is None else _shift_rows(d_frames[s:e], offsets[s:e])
+        feats = _encode(seg_model, moving, amp_dtype)
         fixed = [f.expand(e - s, -1, -1, -1) for f in ref_feats]
         with torch.autocast("cuda", dtype=amp_dtype):
             b_dx, b_dy = reg_model(
                 fixed, feats, img_shape=(H, W), bulk_only=config.dy_bulk_only
             )
         b_dx, b_dy = b_dx.float(), b_dy.float()
+        if offsets is not None:
+            b_dy = b_dy + offsets[s:e, None]
+        if not config.correct_transversal:
+            b_dx = torch.zeros_like(b_dx)
         out, _ = warp(d_frames[s:e, None].float(), b_dx, b_dy, (H, W))
         registered_frames[s:e] = out[:, 0].clamp(0, 255).to(torch.uint8).cpu().numpy()
         dx[s:e], dy[s:e] = b_dx.cpu(), b_dy.cpu()

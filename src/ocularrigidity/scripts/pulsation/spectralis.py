@@ -215,6 +215,40 @@ def exclusive(lock_path: Path):
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
+def low_pass_thickness(
+    segmentation: np.ndarray,
+    timestamps: np.ndarray,
+    max_freq: float = 2.0,
+    sigma_col: float = 2.0,
+) -> np.ndarray:
+    """Low-pass the choroid thickness over time, keeping BM where it is.
+
+    Args:
+        segmentation: (T, H, W) bool choroid masks.
+        timestamps: (T,) frame times in seconds, increasing.
+        max_freq: -3 dB cutoff of the Gaussian, in Hz (2.5 Hz is above 120 bpm).
+        sigma_col: smoothing across A-scans, in columns.
+    """
+    from ocularrigidity.segmentation.postprocess.interfaces import (
+        clean_boundaries,
+        extract_boundaries_fast,
+        rebuild_mask,
+        smooth_boundary_2d_non_uniform,
+    )
+
+    H = segmentation.shape[1]
+    bm, csi = extract_boundaries_fast(segmentation)
+    bm, csi = clean_boundaries(bm, csi)
+    thickness = csi - bm
+    # A Gaussian of std sigma (s) has gain 1/sqrt(2) at sqrt(ln 2) / (2 pi sigma) Hz.
+    sigma_time = np.sqrt(np.log(2)) / (2 * np.pi * max_freq)
+    smoothed = smooth_boundary_2d_non_uniform(
+        thickness, np.asarray(timestamps, dtype=float), sigma_time, sigma_col
+    )
+    smoothed[np.isnan(thickness)] = np.nan
+    return rebuild_mask(bm, bm + smoothed, H)
+
+
 def process_video(
     video: Path,
     output: Path,
@@ -261,6 +295,10 @@ def process_video(
         fused = segment_and_register(
             frames, seg_model, reg_model, reg_config, verbose=False
         )
+        fused.registered_masks = low_pass_thickness(
+            fused.registered_masks, timestamps, max_freq=2.0, sigma_col=2.0
+        )
+        fused.registered_masks[..., fused.transform["bad_columns"]] = False
         torch.cuda.empty_cache()
     registrator = VideoRegistrator(
         video=video, config=reg_config, cache_dir=cache_dir, verbose=False
@@ -285,7 +323,7 @@ def process_video(
     W = frames.shape[-1]
     pulsation = replace(
         PULSATION,
-        trace=MaskTraceConfig(col_slice=slice(100, W - 100)),
+        trace=MaskTraceConfig(col_slice=slice(0, W - 0)),
         sinc_revision=sinc_revision,
         sinc_input_band_frac=SINC_INPUT_BAND_FRAC if expected_bpm else None,
         anchor=ThicknessAnchorConfig(n_segments=N_CYCLE),

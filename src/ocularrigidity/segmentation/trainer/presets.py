@@ -1,18 +1,6 @@
 """Named model configurations for the choroid segmentation sweep.
 
-* SegFormer (Xie et al., NeurIPS 2021) at three MiT sizes: the current model
-  and two bigger encoders.
-* Other decoders on MiT-B2: U-Net, FPN, UPerNet (Xiao et al., ECCV 2018).
-* Pure CNNs: U-Net and UPerNet on ConvNeXt-T (Liu et al., CVPR 2022), and U-Net
-  on ResNet-34 / SE-ResNeXt-50 / EfficientNet-B4, the usual baselines for
-  choroid segmentation in OCT. "nnU-Net Revisited" (Isensee et al., MICCAI
-  2024) found that well-trained CNN U-Nets match or beat transformer models
-  in medical segmentation.
-* U-Net++ on EfficientNet-B4 (nested skip connections).
-
-Models on a MiT-B1..B5 encoder keep the (64, 128, 320, 512) feature pyramid the
-registration regressor is built on (``RegistrationRegressor(in_channels=...)``,
-via ``encoder.forward_features``); the others would need an adapter there.
+Only the MiT encoders keep the feature pyramid the registration regressor is built on.
 """
 
 # preset -> train.py options (argparse dest names)
@@ -25,7 +13,12 @@ MODELS: dict[str, dict] = {
     "upernet_mit_b2": {"arch": "upernet", "encoder": "mit_b2"},
     "unet_convnext_t": {"arch": "unet", "encoder": "tu-convnext_tiny"},
     "upernet_convnext_t": {"arch": "upernet", "encoder": "tu-convnext_tiny"},
+    # Same models, DINOv3 weights (distilled ConvNeXt-T) instead of ImageNet ones
+    "unet_convnext_t_dinov3": {"arch": "unet", "encoder": "tu-convnext_tiny.dinov3_lvd1689m"},
+    "upernet_convnext_t_dinov3": {"arch": "upernet", "encoder": "tu-convnext_tiny.dinov3_lvd1689m"},
     "unet_resnet34": {"arch": "unet", "encoder": "resnet34"},
+    # DeepGPET's architecture
+    "unet_mobilenetv3": {"arch": "unet", "encoder": "tu-mobilenetv3_large_100"},
     "unet_se_resnext50": {"arch": "unet", "encoder": "se_resnext50_32x4d"},
     "unet_effnet_b4": {"arch": "unet", "encoder": "efficientnet-b4"},
     # The nested decoder is memory hungry at 1024x768: same effective batch

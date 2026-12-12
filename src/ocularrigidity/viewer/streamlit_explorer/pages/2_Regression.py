@@ -30,7 +30,7 @@ if mode == "Two variables":
     groups = column_groups(df)
     numeric = [
         c
-        for block in ("pulsation", "covariates", "onh", "clinical")
+        for block in ("pulsation", "paired_pulsation", "covariates", "onh", "clinical")
         for c in groups[block]
         if c in df.columns and df[c].dtype.kind in "fi"
     ]

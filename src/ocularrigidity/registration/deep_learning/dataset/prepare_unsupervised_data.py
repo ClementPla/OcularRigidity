@@ -1,32 +1,8 @@
-"""Dump frames for unsupervised training of the registration regressor.
+"""Dump fixed/moving frames for unsupervised training of the registration regressor.
 
-No classical registration is needed: each video gives one fixed frame and
-``n_frames - 1`` moving frames, drawn at random (excluding the start-up and end
-frames that the registration config trims), with no transforms. The layout is
-the one ``train_registration.py`` reads::
-
-    <output>/images/fixed/<name>_<idx>.png     one per video (middle drawn frame)
-    <output>/images/moving/<name>_<idx>.png
-    <output>/manifest.csv                      one row per video (patient, source, ...)
-    <output>/skipped.csv                       videos that could not be read, and why
-
-``<name>`` is ``<kind>_<video path with / and spaces as _>`` and ``<idx>`` is the
-frame index in time order. The fixed frame is written last, so a run killed
-mid-video never leaves a fixed frame with missing moving frames.
-
-Videos come from the measurements database, shuffled with ``--seed``. Every
-patient's first video comes before any second one, so the 400 videos cover as
-many patients as possible. Reruns resume: videos already in ``manifest.csv`` or
-``skipped.csv`` are not redone, and each kind is topped up to ``--n-videos``.
-
-PLEX frames are read from the local MP4 cache when it exists, otherwise only the
-drawn frames are read from ``cube.bin`` on the share. Spectralis B-scans are
-resampled to the PLEX pixel size (as in ``scripts/pulsation/spectralis.py``) and
-zero-padded to the PLEX frame size, so batches can mix devices.
+Writes ``<output>/images/{fixed,moving}/*.png`` and ``manifest.csv``; a rerun resumes.
 
     python -m ocularrigidity.registration.deep_learning.dataset.prepare_unsupervised_data
-    python -m ocularrigidity.registration.deep_learning.dataset.prepare_unsupervised_data \\
-        --kinds spectralis_macular --n-videos 50 --workers 4
 """
 
 import argparse

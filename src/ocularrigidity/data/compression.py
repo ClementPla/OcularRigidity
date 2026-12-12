@@ -243,9 +243,8 @@ def mp4_to_cube(path: str | Path, verbose: bool = True) -> np.ndarray:
     container = av.open(str(path))
     stream = container.streams.video[0]
 
-    # Maximize C-level multi-threading
     stream.thread_type = "AUTO"
-    stream.thread_count = 0  # 0 allows FFmpeg to autodetect optimal CPU core threads
+    stream.thread_count = 0
 
     num_frames = stream.frames
     height = stream.codec_context.height

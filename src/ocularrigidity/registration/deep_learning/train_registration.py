@@ -1434,9 +1434,7 @@ def main():
         type=int,
         default=4,
         help="how many videos a batch may be drawn from. Larger keeps batches "
-        "more heterogeneous, smaller makes the feature cache hit more often -- "
-        "and that is the dominant cost: 4 gives 69%% hits at 778 ms/step, "
-        "2 gives 87%% at 607 ms/step, against 1195 ms with no cache.",
+        "more heterogeneous, smaller makes the feature cache hit more often.",
     )
     ap.add_argument(
         "--feature-cache",
@@ -1448,9 +1446,7 @@ def main():
         "--encoder-dtype",
         choices=("bf16", "fp32"),
         default="bf16",
-        help="precision of the frozen encoder forward. Measured worth only "
-        "~5%% once the feature cache is on (815 -> 778 ms/step): the cache "
-        "already removes most encoder calls, so there is little left to speed up.",
+        help="precision of the frozen encoder forward.",
     )
     ap.add_argument(
         "--eval-correlation",

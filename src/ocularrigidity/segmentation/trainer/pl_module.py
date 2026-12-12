@@ -56,7 +56,7 @@ class ChoroidSegmentationModule(pl.LightningModule, PyTorchModelHubMixin):
         self.loss_fn = DiceCELoss(to_onehot_y=False, sigmoid=True)
         self.metrics = MetricCollection(
             {
-                "dice": DiceScore(num_classes=1, average="micro"),
+                "dice": DiceScore(num_classes=1, average="macro"),  # = micro for one class
             }
         )
         self.w_smooth = w_smooth

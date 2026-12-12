@@ -15,10 +15,11 @@ from ocularrigidity.segmentation.postprocess.blob import (
 from ocularrigidity.segmentation.trainer.pl_module import ChoroidSegmentationModule
 
 
-def get_choroid_segmentation_model():
+
+def get_choroid_segmentation_model(revision: str = SEGMENTATION_REVISION):
     """Automatically fetch the choroid segmentation model's weights from Hugging Face."""
     return ChoroidSegmentationModule.from_pretrained(
-        "ClementP/ChoroidSegmentationModule", revision=SEGMENTATION_REVISION
+        "ClementP/ChoroidSegmentationModule", revision=revision
     ).eval()
 
 
@@ -30,9 +31,9 @@ def get_registration_model(revision: str = REGISTRATOR_REVISION):
 
 
 @lru_cache(maxsize=1)
-def get_model(device: str = "cuda"):
+def get_model(device: str = "cuda", revision: str = SEGMENTATION_REVISION) -> ChoroidSegmentationModule:
     """The frozen choroid segmentation model, loaded straight onto ``device``."""
-    model = get_choroid_segmentation_model().eval().to(device)
+    model = get_choroid_segmentation_model(revision).eval().to(device)
     if float(next(model.parameters()).abs().max()) == 0.0:
         raise RuntimeError(
             f"segmentation weights are all zero after loading onto {device!r} -- "

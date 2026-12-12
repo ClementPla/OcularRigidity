@@ -93,7 +93,7 @@ def main():
         model = torch.compile(model, dynamic=False)
         logger.info("torch.compile enabled (dynamic=False, fixed batch shape)")
 
-    df = load_measurements(include_HR=False)
+    df = load_measurements()
 
     tasks = []
     skipped = 0
@@ -167,7 +167,7 @@ def main():
                         scale_factor=1.0,
                         return_logit=False,
                         post_process=False,  # done on the writer thread below
-                        pin_memory=False,  # see the DataLoader note above
+                        pin_memory=False,
                         accumulate_on_cpu=True,
                         pad_last_batch=not args.no_compile,
                         verbose=True,

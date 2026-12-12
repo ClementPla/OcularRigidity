@@ -61,6 +61,14 @@ _STEEPEST_FAMILIES = {
 # : The per-eye progression columns :func:`_add_steepest_change` derives.
 STEEPEST_CHANGE_COLUMNS = list(_STEEPEST_FAMILIES)
 
+# : Markers whose per-year slope from the eye's first rigidity visit onward
+# :func:`_add_prospective_slopes` derives, by exam history.
+PROSPECTIVE_VF_MARKERS = ["MD", "PSD"]
+PROSPECTIVE_ONH_MARKERS = ["G BMO MRW", "G RNFL Thickness"]
+PROSPECTIVE_SLOPE_COLUMNS = [
+    f"prosp_slope_{m}" for m in PROSPECTIVE_VF_MARKERS + PROSPECTIVE_ONH_MARKERS
+] + [f"prosp_{c}" for c in _STEEPEST_FAMILIES]
+
 # : ``(family, candidate sectors)`` for the across-sector extrema.
 _EXTREMA_FAMILIES = {
     "BMO_MRW": [c for c in BMO_MRW_SECTORS if not c.startswith("G ")],
@@ -79,6 +87,7 @@ PULSATION_METRICS = [
     "RelativeGrowth",
     "K",
     "dV",
+    "P/V",
     "K_Mask",
     "thickening_um_s",
     "thinning_um_s",
@@ -88,6 +97,9 @@ PULSATION_METRICS = [
     "thinning_half_time_s",
     "thinning_half_fraction",
 ]
+
+# : Column prefix of a region's metrics when they ride along as paired columns.
+REGION_PREFIX = {"macular": "Macula_", "onh": "ONH_"}
 
 COVARIATES = [
     "IOP",
@@ -139,7 +151,12 @@ _AUDIT_COLUMNS = {
     "onh_gap_days",
     "onh_slope_n_exams",
     "onh_slope_span_years",
+    "prosp_onh_n_exams",
+    "prosp_onh_span_years",
+    "prosp_vf_n_exams",
+    "prosp_vf_span_years",
     "diagnosis_gap_days",
+    *(f"{p}n_videos" for p in REGION_PREFIX.values()),
 }
 
 # : Identity columns of the wide ``ClinicalValues`` table
@@ -157,24 +174,29 @@ def build_cohort(
     onh_tolerance_days: int = 92,
     diagnosis_tolerance_days: int = 365,
     exclude_qc: bool = False,
+    exclude_videos: Iterable[str] = (),
     heyex_path: str | Path | None = HEYEX_ONH_PATH,
     clinical_values_path: str | Path | None = CLINICAL_VALUES_PATH,
     measurements_path: str | Path = MEASUREMENTS_PATH,
     overwrite: bool = False,
+    region: str = "macular",
 ) -> pd.DataFrame:
-    """One row per rigidity visit, every source merged onto it."""
+    """One row per ``region`` video, every source merged onto it.
+
+    The other region's pulsation metrics of the same visit (patient, date, eye)
+    are attached as prefixed columns (``ONH_K``, ``Macula_K`` …), so the two
+    regions are compared visit by visit without ever sharing rows.
+    Videos in ``exclude_videos`` are dropped from both regions.
+    """
     root = Path(root)
-    cases, _cycles = load_pulsation_results(root, overwrite=overwrite)
-    cases = filter_misregistration(cases, Path(root) / "misregistration_flags.csv")
-    _cycles = filter_misregistration(_cycles, Path(root) / "misregistration_flags.csv")
+    cases, _cycles = load_pulsation_results(root, overwrite=overwrite, region=region)
+    cases = filter_misregistration(
+        cases, root / "misregistration_flags.csv", region=region
+    )
     visits = load_measurements(
         which_study=study,
-        include_OPA=True,
-        include_IOP=True,
-        include_HR=True,
-        include_axial_length=True,
         iop_instrument=iop_instrument,
-        include_blood_pressure=True
+        video_kind=region,
     ).set_index("Id")
     visits = visits.join(cases.drop(columns=["HR", "caseId"]), how="inner")
     visits = visits.rename(columns={"video": "case_id"})
@@ -188,26 +210,39 @@ def build_cohort(
     )
     visits["YearMonth"] = visits["Date"].astype(str).str[:7]
     visits["Study"] = _study_membership(visits)
+    excluded = set(exclude_videos)
     if exclude_qc:
-        visits = visits[~visits["case_id"].isin(load_excluded_cases())]
+        excluded |= load_excluded_cases()
+    visits = visits[~visits["case_id"].isin(excluded)]
+    visits, paired_cols = _add_paired_region(
+        visits, root, region, excluded, overwrite
+    )
+    visits, paired_cols = _add_pv_ratio(visits, paired_cols)
 
     patients = _load_patients(measurements_path)
     visits = _add_demographics(visits, patients)
     visits = _add_diagnosis(visits, measurements_path, diagnosis_tolerance_days)
-    visits, onh_cols = _add_onh(
+    # _add_onh owns the ONH sectors here, with its own exam matching.
+    visits = visits.drop(
+        columns=[c for c in ONH_SECTORS + ["RNFL_gap_days", "MRW_gap_days"] if c in visits]
+    )
+    visits, onh_cols, onh_exams = _add_onh(
         visits, patients, heyex_path, clinical_values_path, onh_tolerance_days
     )
-    visits, clinical_cols = _add_clinical(
-        visits, measurements_path, clinical_values_path, iop_instrument
+    clinical_long = _clinical_long(measurements_path, clinical_values_path)
+    visits, clinical_cols = _add_clinical(visits, clinical_long, iop_instrument)
+    visits, prosp_cols = _add_prospective_slopes(
+        visits, onh_exams, clinical_long, onh_tolerance_days
     )
     visits, igri_cols = _add_igri(visits)
 
     groups = {
         "identity": [c for c in IDENTITY if c in visits.columns],
         "pulsation": [c for c in PULSATION_METRICS if c in visits.columns],
+        "paired_pulsation": paired_cols,
         "covariates": [c for c in COVARIATES if c in visits.columns],
         "onh": onh_cols,
-        "clinical": clinical_cols + igri_cols,
+        "clinical": clinical_cols + igri_cols + prosp_cols,
     }
     ordered = list(dict.fromkeys(sum(groups.values(), [])))
     rest = [c for c in visits.columns if c not in ordered]
@@ -220,11 +255,20 @@ def column_groups(df: pd.DataFrame) -> dict[str, list[str]]:
     """The column blocks of a cohort frame, recomputed if ``attrs`` was lost."""
     stored = df.attrs.get("column_groups")
     if stored:
-        return {k: [c for c in v if c in df.columns] for k, v in stored.items()}
+        out = {k: [c for c in v if c in df.columns] for k, v in stored.items()}
+        out.setdefault("paired_pulsation", [])
+        return out
 
+    paired = [
+        p + m
+        for p in REGION_PREFIX.values()
+        for m in PULSATION_METRICS
+        if p + m in df.columns
+    ]
     known = {
         "identity": [c for c in IDENTITY if c in df.columns],
         "pulsation": [c for c in PULSATION_METRICS if c in df.columns],
+        "paired_pulsation": paired,
         "covariates": [c for c in COVARIATES if c in df.columns],
         "onh": [c for c in ONH_SECTORS if c in df.columns],
     }
@@ -238,11 +282,12 @@ def column_groups(df: pd.DataFrame) -> dict[str, list[str]]:
 
 
 def measure_columns(df: pd.DataFrame) -> list[str]:
-    """Everything a rigidity metric can be confronted with: ONH + clinical."""
+    """Everything a rigidity metric can be confronted with: the other region's
+    pulsation, ONH sectors and clinical."""
     groups = column_groups(df)
     present = [
         c
-        for c in groups["onh"] + groups["clinical"]
+        for c in groups["onh"] + groups["clinical"] + groups["paired_pulsation"]
         if c in df.columns and df[c].dtype.kind in "fi" and c not in _AUDIT_COLUMNS
     ]
     head = [m for m in DEFAULT_MEASURES if m in present]
@@ -275,6 +320,21 @@ def load_excluded_cases(path: str | Path = QC_ERRORS_PATH) -> set[str]:
         return {str(e).replace("_", "/").replace(".gif", "") for e in json.load(f)}
 
 
+def load_video_list(path: str | Path) -> frozenset[str]:
+    """Video paths listed in a CSV, one per row.
+
+    Reads the ``video`` column if the file has one, else the first column.
+    """
+    df = pd.read_csv(path, header=None, dtype=str, skip_blank_lines=True)
+    header = df.iloc[0].fillna("").str.strip().str.lower()
+    if (header == "video").any():
+        col = df.loc[1:, header.index[header == "video"][0]]
+    else:
+        col = df[0]
+    col = col.dropna().str.strip().str.replace("\\", "/").str.strip("/")
+    return frozenset(col[col != ""])
+
+
 def _study_membership(visits: pd.DataFrame, path: str | Path = STUDY_PATH) -> pd.Series:
     """Every study an eye is enrolled in, joined by ``" / "``."""
     with sqlite3.connect(path) as con:
@@ -289,6 +349,50 @@ def _study_membership(visits: pd.DataFrame, path: str | Path = STUDY_PATH) -> pd
         [visits["PatientId"], visits["Eye"].astype(str).str.strip()]
     )
     return pd.Series(per_eye.reindex(keys).to_numpy(), index=visits.index)
+
+
+def _add_paired_region(
+    visits: pd.DataFrame,
+    root: Path,
+    region: str,
+    excluded: set[str],
+    overwrite: bool,
+) -> tuple[pd.DataFrame, list[str]]:
+    """The other region's pulsation metrics, median over its videos of the visit."""
+    other = next(r for r in REGION_PREFIX if r != region)
+    prefix = REGION_PREFIX[other]
+    try:
+        cases, _ = load_pulsation_results(root, overwrite=overwrite, region=other)
+    except RuntimeError:
+        return visits, []
+    cases = filter_misregistration(
+        cases, root / "misregistration_flags.csv", region=other
+    )
+    cases = cases[~cases["video"].isin(excluded)]
+    metrics = [c for c in PULSATION_METRICS if c in cases.columns]
+    per_visit = cases.groupby("caseId")[metrics].median().add_prefix(prefix)
+    per_visit[f"{prefix}n_videos"] = cases.groupby("caseId").size()
+    out = visits.join(per_visit, on="caseId")
+    return out, [prefix + m for m in metrics]
+
+
+def _add_pv_ratio(
+    visits: pd.DataFrame, paired_cols: list[str]
+) -> tuple[pd.DataFrame, list[str]]:
+    """Pressure-volume ratio dIOP/dV (mmHg/µL): the OPA over the pulsatile volume."""
+
+    def ratio(dv: pd.Series) -> pd.Series:
+        return visits["OPA"].where(dv > 0) / dv.where(dv > 0)
+
+    visits = visits.copy()
+    visits["P/V"] = ratio(visits["dV"])
+    paired_cols = list(paired_cols)
+    for prefix in REGION_PREFIX.values():
+        if f"{prefix}dV" in visits.columns:
+            visits[f"{prefix}P/V"] = ratio(visits[f"{prefix}dV"])
+            if f"{prefix}P/V" not in paired_cols:
+                paired_cols.append(f"{prefix}P/V")
+    return visits, paired_cols
 
 
 def _load_patients(measurements_path: str | Path) -> pd.DataFrame:
@@ -338,8 +442,11 @@ def _add_onh(
     heyex_path: str | Path | None,
     clinical_values_path: str | Path | None,
     tolerance_days: int,
-) -> tuple[pd.DataFrame, list[str]]:
-    """ONH sectors from the Heyex reports, back-filled from ClinicalValues."""
+) -> tuple[pd.DataFrame, list[str], pd.DataFrame]:
+    """ONH sectors from the Heyex reports, back-filled from ClinicalValues.
+
+    Also returns every ONH exam, one row per (eye, month), for the slopes.
+    """
     out = visits.copy()
     present: list[str] = []
     exams: list[pd.DataFrame] = []
@@ -407,7 +514,8 @@ def _add_onh(
             )
 
     out, extrema_cols = _add_sector_extrema(out, present)
-    out, steepest_cols = _add_steepest_change(out, exams)
+    all_exams = _onh_exam_history(exams)
+    out, steepest_cols = _add_steepest_change(out, all_exams)
 
     cols = (
         present
@@ -419,7 +527,7 @@ def _add_onh(
         + extrema_cols
         + steepest_cols
     )
-    return out, cols
+    return out, cols, all_exams
 
 
 def _add_igri(visits: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
@@ -462,8 +570,43 @@ def _add_sector_extrema(
     return out, added
 
 
+def _onh_exam_history(exams: list[pd.DataFrame]) -> pd.DataFrame:
+    """Every ONH exam of every source, one row per (eye, exam month)."""
+    if not exams:
+        return pd.DataFrame(columns=["PatientId", "Eye", "_date"])
+    all_exams = pd.concat(exams, ignore_index=True).dropna(subset=["_date"])
+    all_exams["Eye"] = all_exams["Eye"].astype(str).str.strip()
+    all_exams["_ym"] = all_exams["_date"].dt.strftime("%Y-%m")
+    return all_exams.drop_duplicates(["PatientId", "Eye", "_ym"])
+
+
+def _slope_per_year(years: np.ndarray, values) -> float:
+    """OLS slope of ``values`` over ``years``; NaN under two distinct dated points."""
+    y = pd.to_numeric(pd.Series(values), errors="coerce").to_numpy(dtype=float)
+    ok = np.isfinite(y)
+    if ok.sum() < 2 or years[ok].max() == years[ok].min():
+        return np.nan
+    return float(np.polyfit(years[ok], y[ok], 1)[0])
+
+
+def _steepest(g: pd.DataFrame, years: np.ndarray) -> dict[str, tuple[float, str]]:
+    """Per family, the most negative sector slope and its sector."""
+    out = {}
+    for out_col, candidates in _STEEPEST_FAMILIES.items():
+        slopes = {
+            sector: _slope_per_year(years, g[sector])
+            for sector in candidates
+            if sector in g.columns
+        }
+        slopes = {k: v for k, v in slopes.items() if np.isfinite(v)}
+        if slopes:
+            worst = min(slopes, key=slopes.get)  # most negative = fastest loss
+            out[out_col] = (slopes[worst], worst.split(" ")[0])
+    return out
+
+
 def _add_steepest_change(
-    visits: pd.DataFrame, exams: list[pd.DataFrame]
+    visits: pd.DataFrame, all_exams: pd.DataFrame
 ) -> tuple[pd.DataFrame, list[str]]:
     """Per eye, the ONH sector that is thinning fastest, and how fast (µm/year)."""
     added = (
@@ -471,16 +614,10 @@ def _add_steepest_change(
         + [f"{c}_sector" for c in _STEEPEST_FAMILIES]
         + ["onh_slope_n_exams", "onh_slope_span_years"]
     )
-    if not exams:
+    if all_exams.empty:
         for c in added:
             visits[c] = np.nan
         return visits, added
-
-    # One row per (eye, exam month).
-    all_exams = pd.concat(exams, ignore_index=True).dropna(subset=["_date"])
-    all_exams["Eye"] = all_exams["Eye"].astype(str).str.strip()
-    all_exams["_ym"] = all_exams["_date"].dt.strftime("%Y-%m")
-    all_exams = all_exams.drop_duplicates(["PatientId", "Eye", "_ym"])
 
     rows = []
     for (pid, eye), g in all_exams.groupby(["PatientId", "Eye"]):
@@ -492,20 +629,9 @@ def _add_steepest_change(
             "onh_slope_n_exams": len(g),
             "onh_slope_span_years": float(years.max()),
         }
-        for out_col, candidates in _STEEPEST_FAMILIES.items():
-            slopes = {}
-            for sector in candidates:
-                if sector not in g.columns:
-                    continue
-                y = pd.to_numeric(g[sector], errors="coerce").to_numpy()
-                ok = np.isfinite(y)
-                if ok.sum() < 2 or years[ok].max() == years[ok].min():
-                    continue
-                slopes[sector] = float(np.polyfit(years[ok], y[ok], 1)[0])
-            if slopes:
-                worst = min(slopes, key=slopes.get)  # most negative = fastest loss
-                row[out_col] = slopes[worst]
-                row[f"{out_col}_sector"] = worst.split(" ")[0]
+        for out_col, (slope, sector) in _steepest(g, years).items():
+            row[out_col] = slope
+            row[f"{out_col}_sector"] = sector
         rows.append(row)
 
     per_eye = pd.DataFrame(rows)
@@ -520,6 +646,92 @@ def _add_steepest_change(
     return out, added
 
 
+def _add_prospective_slopes(
+    visits: pd.DataFrame,
+    onh_exams: pd.DataFrame,
+    clinical_long: pd.DataFrame,
+    tolerance_days: int,
+) -> tuple[pd.DataFrame, list[str]]:
+    """Per eye, per-year marker slopes from its first rigidity visit onward.
+
+    The baseline is the eye's earliest visit in ``visits``; an exam up to
+    ``tolerance_days`` before it still counts as the baseline exam. Every exam
+    from there on enters the slope, not only the ones at rigidity visits.
+    """
+    eye_key = visits["Eye"].astype(str).str.strip()
+    baseline = (
+        pd.DataFrame(
+            {
+                "PatientId": visits["PatientId"],
+                "Eye": eye_key,
+                "_date": pd.to_datetime(visits["Date"], errors="coerce"),
+            }
+        )
+        .groupby(["PatientId", "Eye"])["_date"]
+        .min()
+        .rename("_baseline")
+        .reset_index()
+    )
+    grace = pd.Timedelta(days=tolerance_days)
+
+    def after_baseline(exams: pd.DataFrame) -> pd.DataFrame:
+        exams = exams.merge(baseline, on=["PatientId", "Eye"], how="inner")
+        return exams[exams["_date"] >= exams["_baseline"] - grace]
+
+    vf = clinical_long[clinical_long["MeasureName_y"].isin(PROSPECTIVE_VF_MARKERS)]
+    vf = (
+        vf.assign(
+            Eye=vf["Eye"].astype(str).str.strip(),
+            _date=pd.to_datetime(vf["YearMonth"] + "-01", errors="coerce"),
+        )
+        .dropna(subset=["_date"])
+        .pivot_table(
+            index=["PatientId", "Eye", "_date"],
+            columns="MeasureName_y",
+            values="MeasureValue_y",
+            aggfunc="median",
+        )
+        .reset_index()
+    )
+    vf.columns.name = None
+
+    rows: dict[tuple, dict] = {}
+    for kind, exams, markers in (
+        ("vf", vf, PROSPECTIVE_VF_MARKERS),
+        ("onh", onh_exams, PROSPECTIVE_ONH_MARKERS),
+    ):
+        if exams.empty:
+            continue
+        for key, g in after_baseline(exams).groupby(["PatientId", "Eye"]):
+            g = g.sort_values("_date")
+            years = (g["_date"] - g["_date"].iloc[0]).dt.days.to_numpy() / 365.25
+            row = rows.setdefault(key, {"PatientId": key[0], "Eye": key[1]})
+            row[f"prosp_{kind}_n_exams"] = len(g)
+            row[f"prosp_{kind}_span_years"] = float(years.max())
+            for m in markers:
+                if m in g.columns:
+                    row[f"prosp_slope_{m}"] = _slope_per_year(years, g[m])
+            if kind == "onh":
+                for out_col, (slope, _sector) in _steepest(g, years).items():
+                    row[f"prosp_{out_col}"] = slope
+
+    added = PROSPECTIVE_SLOPE_COLUMNS + [
+        f"prosp_{k}_{s}" for k in ("vf", "onh") for s in ("n_exams", "span_years")
+    ]
+    per_eye = pd.DataFrame(list(rows.values()), columns=["PatientId", "Eye", *added])
+    out = (
+        visits.assign(_eye=eye_key)
+        .merge(
+            per_eye.rename(columns={"Eye": "_eye"}),
+            on=["PatientId", "_eye"],
+            how="left",
+        )
+        .drop(columns="_eye")
+        .set_index(visits.index)
+    )
+    return out, PROSPECTIVE_SLOPE_COLUMNS
+
+
 def _clinical_values_onh(path: str | Path) -> pd.DataFrame:
     """ONH sectors from ClinicalValues, one row per (patient, eye, month)."""
     with sqlite3.connect(path) as con:
@@ -532,13 +744,10 @@ def _clinical_values_onh(path: str | Path) -> pd.DataFrame:
     ].mean()
 
 
-def _add_clinical(
-    visits: pd.DataFrame,
-    measurements_path: str | Path,
-    clinical_values_path: str | Path | None,
-    iop_instrument: str,
-) -> tuple[pd.DataFrame, list[str]]:
-    """Longitudinal clinical measures, one column per measure."""
+def _clinical_long(
+    measurements_path: str | Path, clinical_values_path: str | Path | None
+) -> pd.DataFrame:
+    """Every clinical measure of both databases, long, numeric."""
     with sqlite3.connect(measurements_path) as con:
         measures = pd.read_sql_query(
             "SELECT PatientId, Date, Eye, MeasureName, MeasureValue FROM Measurements",
@@ -555,7 +764,14 @@ def _add_clinical(
         known = pd.MultiIndex.from_frame(long[keys])
         extra = extra[~pd.MultiIndex.from_frame(extra[keys]).isin(known)]
         long = pd.concat([long, extra], ignore_index=True)
+    long["MeasureValue_y"] = pd.to_numeric(long["MeasureValue_y"], errors="coerce")
+    return long.dropna(subset=["MeasureValue_y"])
 
+
+def _add_clinical(
+    visits: pd.DataFrame, long: pd.DataFrame, iop_instrument: str
+) -> tuple[pd.DataFrame, list[str]]:
+    """Longitudinal clinical measures, one column per measure."""
     drop = (
         _DUPLICATED_BY_COVARIATE
         | {iop_instrument}
@@ -563,8 +779,6 @@ def _add_clinical(
         | set(visits.columns)
     )
     long = long[~long["MeasureName_y"].isin(drop)]
-    long["MeasureValue_y"] = pd.to_numeric(long["MeasureValue_y"], errors="coerce")
-    long = long.dropna(subset=["MeasureValue_y"])
 
     wide = (
         long.groupby(

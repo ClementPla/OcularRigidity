@@ -1,29 +1,9 @@
 """Segment and register videos in one GPU pass per volume (pipeline stages 1 and 2).
 
-Two video lists:
+``--videos cohort`` writes where the pipeline reads; ``--videos plex`` writes every PLEX video under
+``--out``. Videos already done are skipped.
 
-- ``--videos cohort`` (default): the cohort (``load_measurements``), written
-  where the rest of the pipeline reads (``OCULARRIGIDITY_MASKS`` /
-  ``OCULARRIGIDITY_REGISTERED_CACHE``).
-- ``--videos plex``: every PLEX video of the measurement database, macular and
-  ONH (``--kinds``), written under its own root (``--out``):
-
-      <out>/masks/<video>/mask.npz                      raw masks (stage 1)
-      <out>/registered_frames/<video>/cube.mp4          registration cache (stage 2)
-      <out>/registered_masks/<video>/{mask,transform}.npz
-                        transform.npz: dx (T,), dy (T, W), ref_idx, and iou (T,),
-                        each registered mask's IoU with the reference's
-      <out>/index/videos.shard<k>.csv                   one row per video written
-      <out>/logs/segreg.shard<k>.log
-
-The registration cache has the layout ``run_cohort.py --reuse-segreg`` reads.
-Videos already done are skipped, so a stopped run resumes where it was.
-
-    # Every PLEX video, one process per GPU
-    CUDA_VISIBLE_DEVICES=0 python -m ocularrigidity.scripts.segmentation.segment_and_register \\
-        --videos plex --num-shards 2 --shard 0 &
-    CUDA_VISIBLE_DEVICES=1 python -m ocularrigidity.scripts.segmentation.segment_and_register \\
-        --videos plex --num-shards 2 --shard 1 &
+    python -m ocularrigidity.scripts.segmentation.segment_and_register --videos plex --num-shards 2 --shard 0
 """
 
 import os
@@ -133,7 +113,7 @@ def write_outputs(result, video: str, config, outputs: Outputs) -> None:
 
 
 def cohort_videos() -> list[Video]:
-    df = load_measurements(include_HR=False)
+    df = load_measurements()
     return [
         Video(Path(str(v).replace("\\", "/")).as_posix())
         for v in df["MeasureValue"]

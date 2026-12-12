@@ -18,18 +18,15 @@ parameters:
     values:
       - segformer_mit_b1
       - segformer_mit_b2
-      - segformer_mit_b3
-      - unet_mit_b2
-      - fpn_mit_b2
       - upernet_mit_b2
       - unet_convnext_t
       - upernet_convnext_t
+      - unet_convnext_t_dinov3
+      - upernet_convnext_t_dinov3
       - unet_resnet34
-      - unet_se_resnext50
-      - unet_effnet_b4
-      - unetpp_effnet_b4
+      - unet_mobilenetv3
   # Shared recipe. Floats written with a decimal point: YAML reads 1e-4 as a string.
-  epochs: {value: 60}
+  epochs: {value: 40}
   scheduler: {value: cosine}
   warmup_epochs: {value: 2}
   patience: {value: 0}

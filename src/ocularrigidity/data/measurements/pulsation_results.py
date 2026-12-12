@@ -37,21 +37,32 @@ def _resample_frames(arr: np.ndarray, n_frames: int) -> np.ndarray:
 
 
 def load_pulsation_results(
-    root_cardiac_pipeline: Path, overwrite=False
+    root_cardiac_pipeline: Path, overwrite=False, region: str = "macular"
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Per-case and per-cycle pulsation measures, cached."""
-    formatted_results_path = root_cardiac_pipeline / "formatted_results.pkl"
+    """Per-case and per-cycle pulsation measures of the ``region`` videos, cached."""
+    root_cardiac_pipeline = Path(root_cardiac_pipeline)
+    suffix = "" if region == "macular" else f"_{region}"
+    formatted_results_path = root_cardiac_pipeline / f"formatted_results{suffix}.pkl"
     formatted_cycles_path_cycles = (
-        root_cardiac_pipeline / "formatted_results_cycles.pkl"
+        root_cardiac_pipeline / f"formatted_results{suffix}_cycles.pkl"
     )
     if (
         formatted_results_path.exists()
         and formatted_cycles_path_cycles.exists()
         and not overwrite
     ):
-        return pd.read_pickle(formatted_results_path), pd.read_pickle(
-            formatted_cycles_path_cycles
+        cases = pd.read_pickle(formatted_results_path)
+        # case_id is a db row id: re-derive it from the video so a cache
+        # written against another db joins to the right visits.
+        ids = load_measurements(video_kind=region)
+        ids = ids.assign(_key=ids["MeasureValue"].str.strip().str.strip("/"))
+        case_id = cases["video"].astype(str).str.strip().str.strip("/").map(
+            ids.drop_duplicates("_key").set_index("_key")["Id"]
         )
+        cases = cases[case_id.notna()].set_axis(
+            pd.Index(case_id.dropna().astype(int), name=cases.index.name)
+        )
+        return cases, pd.read_pickle(formatted_cycles_path_cycles)
     df_from_mask = pd.read_pickle(root_cardiac_pipeline / "deltaY.pkl")
     mask_groups = {
         video: g.groupby("cycle")["deltaY"].median().to_dict()
@@ -61,10 +72,16 @@ def load_pulsation_results(
     videos = df_from_mask["video"].unique()
     case_rows = []
     cycle_rows = []  # long, per-cycle, for the repeatability plot
-    biomeasures = load_measurements(
-        include_HR=True, include_IOP=True, include_OPA=True, include_axial_length=True
-    )
+    biomeasures = load_measurements(video_kind=region)
+    # Keyed the way run_cohort names videos (plex mode strips spaces and
+    # slashes). Videos of the other region have no row here and are skipped.
+    biomeasures = biomeasures.assign(
+        _key=biomeasures["MeasureValue"].str.strip().str.strip("/")
+    ).drop_duplicates("_key").set_index("_key")
     for video in tqdm(videos, desc="Loading pulsation results"):
+        key = str(video).strip().strip("/")
+        if key not in biomeasures.index:
+            continue
         input_path = root_measures / f"{video}"
         mask_file = input_path / "segmented_cycles.npz"
         pkl_file = input_path / "deltaA_per_cycle.pkl"
@@ -81,7 +98,7 @@ def load_pulsation_results(
         T = int(np.load(mask_file)["shape"][0])
         frame_per_cycle = T // N_CYCLES
         deltaY_by_cycle = mask_groups.get(video, {})
-        row = biomeasures[biomeasures["MeasureValue"] == video].iloc[0]
+        row = biomeasures.loc[key]
         if pd.isna(row.AxialLength) or pd.isna(row.IOP) or pd.isna(row.OPA):
             continue
         hr = cardiac_freq * 60.0
@@ -268,7 +285,7 @@ def load_pulsation_results(
         )
     if not case_rows:
         raise RuntimeError(
-            f"No case produced a measurement under {root_cardiac_pipeline}. "
+            f"No {region} case produced a measurement under {root_cardiac_pipeline}. "
             f"Of the {len(videos)} videos in deltaY.pkl, none had the "
             "measures/<video>/{deltaA_per_cycle.pkl,segmented_cycles.npz,"
             "measure.pkl} trio with usable biomeasures - most likely the "

@@ -19,7 +19,13 @@ st.title(f"Cases — {sel.cohort_label}")
 # --- filters -----------------------------------------------------------------
 f1, f2, f3, f4 = st.columns([1, 1, 1, 2])
 only_k = f1.checkbox("Only visits with K", value=False)
-only_onh = f1.checkbox("Only visits with ONH", value=False)
+only_onh = f1.checkbox("Only visits with ONH sectors", value=False)
+paired_k = f"{sel.paired_prefix}K"
+only_paired = f1.checkbox(
+    f"Only visits with {sel.paired_prefix.rstrip('_')} video",
+    value=False,
+    disabled=paired_k not in df.columns,
+)
 eyes = sorted(df["Eye"].dropna().unique())
 sel_eyes = f2.multiselect("Eye", eyes, default=eyes)
 types = sorted(df["Type"].dropna().unique()) if "Type" in df.columns else []
@@ -31,6 +37,8 @@ if only_k:
     view = view[view["K"].notna()]
 if only_onh and groups["onh"]:
     view = view[view[groups["onh"][0]].notna()]
+if only_paired and paired_k in view.columns:
+    view = view[view[paired_k].notna()]
 if sel_eyes:
     view = view[view["Eye"].isin(sel_eyes)]
 if sel_types and types:
@@ -46,8 +54,9 @@ if search.strip():
 blocks = st.multiselect(
     "Column blocks",
     list(groups),
-    default=["identity", "pulsation", "covariates"],
-    help="The table is wide: identity, the pulsatile metrics, the clinical "
+    default=["identity", "pulsation", "paired_pulsation", "covariates"],
+    help="The table is wide: identity, the pulsatile metrics of the selected "
+    "region, the other region's metrics of the same visit, the clinical "
     "covariates, the ONH sectors and the longitudinal clinical measures.",
 )
 shown = [c for b in blocks for c in groups[b]]
@@ -60,6 +69,8 @@ fmt = {
     "RelativeGrowth": "%.4f",
     "K": "%.4f",
     "K_Mask": "%.4f",
+    "dV": "%.3f",
+    "P/V": "%.2f",
     "thickening_um_s": "%.1f",
     "thinning_um_s": "%.1f",
     "rate_asymmetry": "%.2f",

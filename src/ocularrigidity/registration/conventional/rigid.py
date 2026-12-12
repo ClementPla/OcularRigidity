@@ -120,6 +120,7 @@ def register_videos(
                 scale_factor=scale_factor,
                 crop_factor=crop_factor,
                 bandpass=transversal_bandpass,
+                outlier_min_px=config.lateral_outlier_min_px,
             )
             if correct_transversal
             else None

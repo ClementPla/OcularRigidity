@@ -1,24 +1,8 @@
 """Train the choroid segmentation model on the annotated set + OIMHS, at the PLEX pixel size.
 
-    # The current reference (SegFormer MiT-B1, warm-restart schedule, early stopping)
-    python -m ocularrigidity.scripts.segmentation.train
+Under ``wandb agent`` (see ``sweep.py``), the sweep parameters override the command line.
 
-    # A named model (segmentation/trainer/presets.py) or any smp arch / encoder
-    python -m ocularrigidity.scripts.segmentation.train --model upernet_convnext_t \\
-        --scheduler cosine --epochs 60 --patience 0
-
-    # Fine-tune the Hub model's decoder and head only: its encoder, which the
-    # registration model reads, is left untouched (checked at the end)
-    python -m ocularrigidity.scripts.segmentation.train \\
-        --init-revision version-3.0.0 --freeze-encoder \\
-        --scheduler cosine --epochs 30 --warmup-epochs 1 --patience 0
-
-Started by ``wandb agent`` (see ``scripts/segmentation/sweep.py``), the run's
-sweep parameters override the command line; their names are the argparse dest
-names (``batch_size``, ``w_smooth``, ...). The best checkpoint (on
-``--monitor``) and a ``results.json`` go to ``--out``, under
-``checkpoints/segmentation_sweep/<sweep id>/`` for sweep runs; the validation
-metrics of the best checkpoint go to the W&B summary as ``best/<metric>``.
+    python -m ocularrigidity.scripts.segmentation.train [--model <preset>]
 """
 
 import argparse

@@ -10,8 +10,11 @@ def robust_temporal_dx(
     k: float = 2.5,
     win: int = 15,
     max_velocity: float = 4.0,
+    min_tolerance: float = 0.0,
 ) -> torch.Tensor:
-    """Reject temporally inconsistent lateral shifts and re-interpolate them."""
+    """Reject temporally inconsistent lateral shifts and re-interpolate them.
+    ``min_tolerance`` (px) floors the rejection threshold, which collapses to ~0
+    when most shifts sit exactly on the local median."""
     dx = dx.float()
     good = torch.ones_like(dx, dtype=torch.bool)
     if conf is not None:
@@ -19,7 +22,7 @@ def robust_temporal_dx(
     med = _median_filter_1d(dx, win)
     resid = (dx - med).abs()
     # Primary consistency test: deviation from the local median, robust-scaled.
-    good &= resid <= k * (torch.median(resid) + 1e-6)
+    good &= resid <= max(k * (torch.median(resid).item() + 1e-6), min_tolerance)
     # Hard velocity cap: reject anything that strays too far from the trend.
     if max_velocity is not None:
         good &= resid <= max_velocity

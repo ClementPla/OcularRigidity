@@ -1,22 +1,7 @@
 """3D nnU-Net of the choroidal vessels, trained on the en face annotations.
 
-The network works on the grid the vessels are annotated on (see
-``ocularrigidity.segmentation.vessels.enface``): the OCTA amplitude flattened on
-the BM and binned along the depth, ``(slices, B-scans, A-scans)`` with voxels of
-about 12 um. Only the sequences whose every frame is reviewed are used.
-
-    # Annotations back to the native (B-scans, depth, A-scans) volumes
-    python -m ocularrigidity.scripts.segmentation.choroid_vessels_nnunet remap
-
-    # nnU-Net raw dataset, then the usual nnU-Net commands (printed at the end)
-    python -m ocularrigidity.scripts.segmentation.choroid_vessels_nnunet dataset
-
-    # Segment a new volume once a model is trained
-    python -m ocularrigidity.scripts.segmentation.choroid_vessels_nnunet predict \\
-        --volume "/mnt/smb/.../OCTA Macula/OD" --out vessels.npz
-
-nnU-Net reads its folders from ``nnUNet_raw``, ``nnUNet_preprocessed`` and
-``nnUNet_results``; they default to ``NNUNET_ROOT`` below.
+    python -m ocularrigidity.scripts.segmentation.choroid_vessels_nnunet {remap,dataset}
+    python -m ocularrigidity.scripts.segmentation.choroid_vessels_nnunet predict --volume <OCTA folder> --out vessels.npz
 """
 
 import argparse

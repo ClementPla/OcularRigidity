@@ -1,27 +1,8 @@
 """Precompute the BM line of every registration frame, for ``train_registration --bm-lines``.
 
-The BM term of the registration loss compares where the BM (top of the choroid
-mask) sits in the fixed and in the warped moving frame. Instead of segmenting
-the warped frame at every step, the frozen segmentation model is run once per
-frame here, at full resolution, and the line is warped analytically during
-training (``losses.warp_bm_line``).
+The trainer refuses lines made with another segmentation checkpoint (``meta.json``).
 
-For each frame, per column: the soft BM row (``losses.soft_bm_rows`` of the
-sigmoid mask, in full-frame rows) and whether the column has choroid (mask max
-> 0.5, as the loss's valid columns). One file per video::
-
-    <out>/<video>.npz   stems (n,) str, rows (n, W) float32, present (n, W) bool
-    <out>/meta.json     segmentation checkpoint the lines come from
-
-The trainer refuses lines made with another segmentation model. The frames are
-the PNGs the trainer reads, uncropped and unaugmented: the trainer crops the
-lines with the same window as the frames.
-
-    # Both GPUs, one shard each
-    CUDA_VISIBLE_DEVICES=0 python -m ocularrigidity.registration.deep_learning.dataset.precompute_bm_lines \\
-        --segmentation-checkpoint <ckpt> --shard 0 --num-shards 2 &
-    CUDA_VISIBLE_DEVICES=1 python -m ocularrigidity.registration.deep_learning.dataset.precompute_bm_lines \\
-        --segmentation-checkpoint <ckpt> --shard 1 --num-shards 2
+    python -m ocularrigidity.registration.deep_learning.dataset.precompute_bm_lines --segmentation-checkpoint <ckpt>
 """
 
 import argparse

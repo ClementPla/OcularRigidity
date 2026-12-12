@@ -15,14 +15,14 @@ def extract_thickness_gpu(masks_cpu, verbose: bool = False) -> np.ndarray:
     results = np.zeros((T, W), dtype=np.float32)
 
     for t in tqdm(range(T), disable=not verbose, leave=False):
-        # 1. Move only ONE slice (1.5 MB) to VRAM
+        # 1. Move only one slice to VRAM
         frame_gpu = cp.array(masks_cpu[t])
 
         # 2. Process on GPU
         dt = gdt(frame_gpu)
         thickness_gpu = 2 * dt.max(axis=0)
 
-        # 3. Pull only the 1D result (6 KB) back to RAM
+        # 3. Pull only the 1D result back to RAM
         results[t] = cp.asnumpy(thickness_gpu)
 
         # 4. Clear VRAM for the next iteration

@@ -1,31 +1,8 @@
 """Patient-level train/val/test split of the choroid mask dataset.
 
-Expected layout::
+Patients of ``--reference`` (default ``split_v3.0.0.csv``) keep their split; only new ones are drawn.
 
-    MaskChoroid/<device>/images/<name>.png
-    MaskChoroid/<device>/masks/<name>.png
-
-Only names present in both ``images`` and ``masks`` are kept. The patient is read
-from the file name (``1014711__2023-01-25__OD`` -> ``1014711``,
-``01_210713001_before_OD_|_recale_107`` -> ``01_210713001``). PLEX and Spectralis
-share patient ids, so a patient goes to the same split for every device. Patients
-are stratified by the set of devices they appear in, so each split gets its share
-of e.g. SANSORI patients. Each stratum is shuffled with its own seed, so adding or
-removing patients of one stratum never moves the patients of another.
-
-Patients listed in ``--reference`` (a ``patient,split`` CSV) keep that split, so a
-model trained on an earlier split can still be tested on images it never saw. The
-default reference is ``split_v3.0.0.csv``, the split of segmentation model
-``version-3.0.0``. Only new patients are drawn, and a device left without a val
-patient gets one moved from train (never into test).
-
-    # Writes split.csv in the dataset root
-    python -m ocularrigidity.scripts.segmentation.split_choroid_dataset
-
-    # Also builds <out>/{train,val,test}/<device>/{images,masks}/ with symlinks;
-    # files of <out> the split does not place are removed
-    python -m ocularrigidity.scripts.segmentation.split_choroid_dataset \\
-        --out /path/to/MaskChoroid_split --link symlink
+    python -m ocularrigidity.scripts.segmentation.split_choroid_dataset [--out <folder> --link symlink]
 """
 
 import argparse

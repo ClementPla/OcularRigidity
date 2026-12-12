@@ -21,7 +21,7 @@ def infer(
     device: str = "cuda",
     use_amp: bool = True,
     amp_dtype: torch.dtype = torch.float16,
-    post_process: bool = True,
+    post_process: bool = False,
     pin_memory: bool = True,
     accumulate_on_cpu: bool = False,
     pad_last_batch: bool = False,

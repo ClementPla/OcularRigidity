@@ -205,10 +205,6 @@ def build_case_table(
 
     # Clinical join (IOP / OPA / AxialLength / HR) on the video path.
     meas = load_measurements(
-        include_OPA=True,
-        include_IOP=True,
-        include_axial_length=True,
-        include_HR=True,
         which_study=study,
         iop_instrument=iop_instrument,
     )

@@ -14,6 +14,7 @@ class RegistrationConfig:
     skip_first_n_frames: int = 10
     drop_last_n_frames: int = 0
     use_encoded_video: bool = False
+    # False: no lateral shift (dx = 0), in the classical and the learned paths.
     correct_transversal: bool = True
     correct_axial: bool = True
     flatten_rpe: bool = False
@@ -22,6 +23,8 @@ class RegistrationConfig:
 
     lateral_method: Literal["xcorr", "fullframe", "both"] = "fullframe"
     max_lateral_shift: int = 8
+    # Floor (px) of the temporal outlier threshold on the classical dx; 0 = no floor.
+    lateral_outlier_min_px: float = 0.0
     smooth_transversal: bool = False
     smooth_transversal_sigma: float = 2.0
     crop_factor: float = (
@@ -56,6 +59,9 @@ class RegistrationConfig:
     seg_threshold: float = 0.5
 
     dy_bulk_only: bool = False
+    # Frames whose bulk vertical offset from the reference (mean A-scan profile
+    # cross-correlation) is at least this many px are shifted by it before encoding; 0 = off.
+    dy_preshift_px: int = 0
 
     dy_align_bm: bool = False
     # Smoothing of that correction along x, in columns (median, then Gaussian of this sigma).

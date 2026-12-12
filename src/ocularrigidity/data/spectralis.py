@@ -14,16 +14,6 @@ import cv2
 
 # --------------------------------------------------------------------------- #
 # Low-level reading helpers
-def _open_xml(path):
-    """Open a local or ``smb://`` path for reading bytes."""
-    path = str(path)
-    if path.startswith("smb://"):
-        from ocularrigidity.data.io import _open  # lazy: pulls smbclient etc.
-
-        return _open(path, "rb")
-    return open(path, "rb")
-
-
 def _strip_namespaces(root: ET.Element) -> ET.Element:
     """Drop any ``{namespace}`` prefix from every tag in the tree."""
     for el in root.iter():
@@ -37,7 +27,7 @@ def read_root(source) -> ET.Element:
     if isinstance(source, ET.Element):
         return _strip_namespaces(source)
     try:
-        with _open_xml(source) as f:
+        with open(source, "rb") as f:
             raw = f.read()
         try:
             root = ET.fromstring(raw)

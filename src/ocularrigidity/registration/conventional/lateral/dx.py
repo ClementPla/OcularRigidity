@@ -43,6 +43,7 @@ def estimate_lateral_dx(
     scale_factor=1.0,
     crop_factor=0.66,
     bandpass=(0.02, 0.5),
+    outlier_min_px=0.0,
 ):
     """Per-frame lateral shift ``dx`` (T,) aligning each frame onto ``ref_idx``."""
     raw_frames = to_gray(raw_frames)
@@ -60,6 +61,7 @@ def estimate_lateral_dx(
             scale_factor=scale_factor,
             crop_factor=crop_factor,
             bandpass=bandpass,
+            outlier_min_px=outlier_min_px,
         )
         dx_xcorr = estimate_lateral_dx(
             raw_frames,
@@ -74,6 +76,7 @@ def estimate_lateral_dx(
             scale_factor=scale_factor,
             crop_factor=crop_factor,
             bandpass=bandpass,
+            outlier_min_px=outlier_min_px,
         )
         dx = (dx_fullframe + dx_xcorr) / 2
     elif lateral_method == "fullframe":
@@ -89,7 +92,7 @@ def estimate_lateral_dx(
             crop_factor=crop_factor,
             bandpass=bandpass,
         )
-        dx = robust_temporal_dx(dx, conf=conf)
+        dx = robust_temporal_dx(dx, conf=conf, min_tolerance=outlier_min_px)
     elif lateral_method == "xcorr":
         profiles = _vertical_mean_profiles(
             raw_frames, batch_size=batch_size, device=device
@@ -97,7 +100,7 @@ def estimate_lateral_dx(
         dx = profile_correlation_dx(
             profiles, profiles[ref_idx], max_shift, drop_edges=100, subpixel=subpixel
         ).to(device)
-        dx = robust_temporal_dx(dx)
+        dx = robust_temporal_dx(dx, min_tolerance=outlier_min_px)
     else:
         raise ValueError(f"Unknown lateral_method: {lateral_method!r}")
 

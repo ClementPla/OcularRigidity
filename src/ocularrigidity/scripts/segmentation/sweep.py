@@ -1,22 +1,8 @@
-"""W&B sweeps for the choroid segmentation model.
+"""W&B sweeps for the choroid segmentation model (``sweeps/*.yaml``, runs of ``train.py``).
 
-The sweeps are defined in ``scripts/segmentation/sweeps/*.yaml`` (stage 1:
-``architecture``, every model preset with one recipe; stage 2: ``hparams``, a
-Bayesian search on the winner's recipe). Each run is
-``scripts/segmentation/train.py`` started by ``wandb agent``, which reads its
-parameters from the run config.
-
-    # Create the sweep on W&B, prints its id
     python -m ocularrigidity.scripts.segmentation.sweep create architecture
-
-    # One agent per GPU; for a grid, agents stop when the grid is done
     python -m ocularrigidity.scripts.segmentation.sweep agent <sweep id> --gpus 0 1
-
-    # Results table, from the W&B API (also written to summary.csv)
     python -m ocularrigidity.scripts.segmentation.sweep summary <sweep id>
-
-The plain ``wandb sweep <yaml>`` / ``wandb agent <id>`` commands work too, run
-from the repository root.
 """
 
 import argparse

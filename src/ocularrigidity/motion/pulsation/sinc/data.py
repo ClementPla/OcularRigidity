@@ -9,7 +9,7 @@ import pandas as pd
 import torch
 from torch.utils.data import Dataset
 from tqdm.auto import tqdm
-
+from ocularrigidity.data.measurements.dataframe import load_measurements
 from ocularrigidity.motion.pulsation.sinc.preprocess import (
     N_COLS,
     boundaries_to_uniform,
@@ -73,7 +73,6 @@ def build_cache(
     limit: int | None = None,
 ) -> pd.DataFrame:
     """Cache every ``measure.pkl`` under ``measures_root``"""
-    from ocularrigidity.data.measurements.dataframe import load_measurements
 
     measures_root, cache_dir = Path(measures_root), Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -87,7 +86,7 @@ def build_cache(
         ]
     index = pd.DataFrame(rows)
 
-    hr = load_measurements(include_HR=True)
+    hr = load_measurements()
     hr = pd.DataFrame(
         {
             "video": hr["MeasureValue"].map(lambda s: str(s).replace("\\", "/")),
