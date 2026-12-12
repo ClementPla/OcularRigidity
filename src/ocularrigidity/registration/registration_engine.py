@@ -73,7 +73,6 @@ def cache_meta_for(config: RegistrationConfig) -> dict:
         probe_frames=int(c.probe_frames),
         use_encoded_video=int(c.use_encoded_video),
         filter_bad_columns=int(c.filter_bad_columns),
-        keep_largest_cc=int(c.keep_largest_cc),
         dy_align_bm=int(c.dy_align_bm),
         dy_align_bm_sigma=float(c.dy_align_bm_sigma) if c.dy_align_bm else 0.0,
         dy_preshift_px=int(c.dy_preshift_px),

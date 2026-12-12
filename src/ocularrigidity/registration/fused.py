@@ -13,9 +13,6 @@ import time
 from ocularrigidity.registration.config import RegistrationConfig
 from ocularrigidity.registration.deep_learning.models.losses import warp
 from ocularrigidity.registration.postprocess import filter_bad_ascans_per_bms
-from ocularrigidity.segmentation.postprocess.blob import (
-    keep_largest_connected_component_gpu,
-)
 
 __all__ = ["FusedResult", "segment_and_register", "register"]
 
@@ -48,7 +45,6 @@ def _encode_segment(
     seg_model,
     batch_u8: torch.Tensor,
     amp_dtype: torch.dtype,
-    keep_largest_cc: bool = False,
     threshold: float = 0.5,
 ) -> tuple[torch.Tensor, list[torch.Tensor]]:
     """One encode, two outputs: the mask and the pyramid the regressor wants."""
@@ -57,8 +53,6 @@ def _encode_segment(
         logits = seg_model.model.segmentation_head(seg_model.model.decoder(feats))
     # Compare logits to logit(threshold) instead of applying a sigmoid
     mask = logits.squeeze(1).float() > math.log(threshold / (1.0 - threshold))
-    if keep_largest_cc:
-        mask = keep_largest_connected_component_gpu(mask)
     # feats[0] and feats[1] are the stride-1 input and an empty stride-2 stage
     return mask, list(feats[2:])
 
@@ -267,7 +261,6 @@ def segment_and_register(
             seg_model,
             moving,
             amp_dtype,
-            keep_largest_cc=config.keep_largest_cc,
             threshold=config.seg_threshold,
         )
         if offsets is not None:

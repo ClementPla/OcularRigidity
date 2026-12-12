@@ -78,9 +78,6 @@ from ocularrigidity.scripts.dataset import (
 )
 from ocularrigidity.scripts.segmentation.segment_and_register import PLEX_KINDS
 from ocularrigidity.segmentation.inference import infer
-from ocularrigidity.segmentation.postprocess.blob import (
-    keep_largest_connected_component,
-)
 from ocularrigidity.thickness.features import measure_deltaY
 
 # In pipeline order. Everything downstream of a stage that runs, runs too.
@@ -467,7 +464,6 @@ def process_video(
                 cycles,
                 batch_size=batch_size,
                 device="cuda:0",
-                post_process=False,
             ),
         )
         # Post-processed here rather than on the writer thread because deltaA
@@ -476,7 +472,6 @@ def process_video(
             raw_cycle_masks,
             cardiac_freq,
             n_cycle,
-            keep_largest_cc=REGISTRATION.keep_largest_cc,
         )
         out.jobs.append(
             (
@@ -495,13 +490,11 @@ def process_video(
                 cycles,
                 batch_size=batch_size,
                 device="cuda:0",
-                post_process=False,
             )
-        deltaY_masks = timed(
-            "deltaY", lambda: keep_largest_connected_component(raw_cycle_masks)
+        out.deltaY_rows = timed(
+            "deltaY",
+            lambda: measure_deltaY(raw_cycle_masks, video, N_CYCLES, DELTA_Y),
         )
-        out.deltaY_rows = measure_deltaY(deltaY_masks, video, N_CYCLES, DELTA_Y)
-        del deltaY_masks
     raw_cycle_masks = None
 
     # 6. deltaA: boundary displacement / area change (CPU, on the writer) -----

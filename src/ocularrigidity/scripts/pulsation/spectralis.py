@@ -177,7 +177,6 @@ def measure_displacement(
             seg_model,
             cycles_u8,
             batch_size=batch_size,
-            post_process=False,
         ),
         cardiac_freq,
         N_CYCLE,

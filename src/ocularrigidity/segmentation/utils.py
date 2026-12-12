@@ -9,9 +9,6 @@ from ocularrigidity.data.io import save_mask_atomic
 from ocularrigidity.registration.deep_learning.models.regressor import (
     RegistrationRegressor,
 )
-from ocularrigidity.segmentation.postprocess.blob import (
-    keep_largest_connected_component,
-)
 from ocularrigidity.segmentation.trainer.pl_module import ChoroidSegmentationModule
 
 
@@ -43,8 +40,8 @@ def get_model(device: str = "cuda", revision: str = SEGMENTATION_REVISION) -> Ch
 
 
 def write_raw_mask(raw_mask: np.ndarray, out_path: Path) -> None:
-    """Largest connected component, then ``mask.npz``."""
-    save_mask_atomic(keep_largest_connected_component(raw_mask), out_path)
+    """``mask.npz``, as segmented."""
+    save_mask_atomic(raw_mask, out_path)
 
 
 def write_cycle_mask(mask: np.ndarray, out_path: Path) -> None:

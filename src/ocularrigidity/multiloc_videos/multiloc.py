@@ -305,10 +305,9 @@ def process_position(
     # 3. cycle segmentation ---------------------------------------------------------------------
     mask_path = d / "segmented_cycles.npz"  # + segmented_cycles preview mp4, as the cohort writes it
     if "cycles" in redo or not mask_path.exists():
-        raw = infer(seg_model, cycles, batch_size=batch_size, device="cuda:0", post_process=False)
+        raw = infer(seg_model, cycles, batch_size=batch_size, device="cuda:0")
         cycle_masks = postprocess_cycles(
             np.asarray(raw), fold.cardiac_freq, fold.n_cycle,
-            keep_largest_cc=acq.registration_config().keep_largest_cc,  # off, as for the registered masks
         )
         write_cycle_mask(cycle_masks, mask_path)
         redo.add("displacement")

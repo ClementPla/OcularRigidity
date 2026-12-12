@@ -166,7 +166,6 @@ def main():
                         batch_size=args.batch_size,
                         scale_factor=1.0,
                         return_logit=False,
-                        post_process=False,  # done on the writer thread below
                         pin_memory=False,
                         accumulate_on_cpu=True,
                         pad_last_batch=not args.no_compile,

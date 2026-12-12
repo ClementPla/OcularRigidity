@@ -4,9 +4,6 @@ import numpy as np
 from tqdm.auto import tqdm
 
 from ocularrigidity.segmentation.trainer.pl_module import ChoroidSegmentationModule
-from ocularrigidity.segmentation.postprocess.blob import (
-    keep_largest_connected_component,
-)
 import torch.nn.functional as F
 
 
@@ -21,7 +18,6 @@ def infer(
     device: str = "cuda",
     use_amp: bool = True,
     amp_dtype: torch.dtype = torch.float16,
-    post_process: bool = False,
     pin_memory: bool = True,
     accumulate_on_cpu: bool = False,
     pad_last_batch: bool = False,
@@ -105,8 +101,4 @@ def infer(
     if return_logit:
         return predictions
 
-    if not post_process:
-        return predictions
-
-    predictions = keep_largest_connected_component(predictions)
     return predictions

@@ -56,7 +56,6 @@ def choroid_boundaries(
             scale_factor=(1, 2.0),
             batch_size=8,
             device=device,
-            post_process=False,
         ).astype(bool)
         if cache is not None:
             save_mask_atomic(masks, cache)

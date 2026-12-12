@@ -64,7 +64,7 @@ reg_model = get_registration_model().to(DEVICE)
 frames = load_cube(Path("/path/to/folder"))  # folder holding cube.bin (+ timestamp.txt)
 frames = frames[20:-10]
 
-config = RegistrationConfig(fused_batch_size=8, batch_size=16, keep_largest_cc=False)
+config = RegistrationConfig(fused_batch_size=8, batch_size=16)
 result = segment_and_register(frames, seg_model, reg_model, config=config, device=DEVICE)
 
 result.raw_masks          # (T, H, W) bool, unregistered
@@ -87,7 +87,7 @@ mask = infer(seg_model, frames, scale_factor=0.5, batch_size=16, device="cuda:0"
 save_mask(mask, path)  # bit-packed + zstd
 ```
 
-`infer` returns the thresholded mask with its largest connected component kept (`post_process=False` skips that).
+`infer` returns the thresholded mask.
 
 ## Running the cohort
 

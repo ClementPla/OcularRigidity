@@ -1,8 +1,5 @@
 import numpy as np
 
-from ocularrigidity.segmentation.postprocess.blob import (
-    keep_largest_connected_component,
-)
 from ocularrigidity.segmentation.postprocess.interfaces import (
     clean_boundaries,
     extract_boundaries_fast,
@@ -27,11 +24,9 @@ def smooth_masks_temporal(mask, timestamps, sigma_time=3.0, sigma_col=0):
 
 
 def postprocess_cycles(
-    raw_mask: np.ndarray, cardiac_freq: float, n_cycles: int, keep_largest_cc: bool = False
+    mask: np.ndarray, cardiac_freq: float, n_cycles: int
 ) -> np.ndarray:
-    """Largest-CC (optional) + temporal smoothing, the mask as it is written to disk."""
-    mask = keep_largest_connected_component(raw_mask) if keep_largest_cc else raw_mask
-
+    """Temporal smoothing, the mask as it is written to disk."""
     T = mask.shape[0]
     timestamps = (np.linspace(0, 1.0, T) / cardiac_freq) * n_cycles
     one_cardiac_period = 1.0 / cardiac_freq
