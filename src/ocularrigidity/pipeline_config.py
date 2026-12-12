@@ -128,7 +128,9 @@ class DeltaAConfig:
 
 
 # Raw cube.bin, not the lossy mp4 next to it.
-REGISTRATION = RegistrationConfig(method="learned", use_encoded_video=False)
+REGISTRATION = RegistrationConfig(
+    method="learned", use_encoded_video=False, dy_preshift_px=32
+)
 # SiNC waveform, phase anchored on minimal thickness in each folded cycle.
 # For the thickness-trace chain instead: PulsationConfig()
 PULSATION = PulsationConfig(
